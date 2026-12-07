@@ -66,6 +66,34 @@ describe('metadata detection and insertion', () => {
     expect((await readArchiveMetadata(withBoth, 'MetronInfo'))?.metadata.series).toBe('MI');
   });
 
+  it('writes metadata at the root and drops a copy inside a folder', async () => {
+    const zip = Buffer.from(
+      zipSync({
+        'ComicInfo.xml': strToU8('<ComicInfo><Title>Root</Title></ComicInfo>'),
+        'Issue 1/ComicInfo.xml': strToU8('<ComicInfo><Title>Nested</Title></ComicInfo>'),
+        'Issue 1/01.jpg': strToU8('one'),
+      }),
+    );
+
+    const written = (await addMetadataToArchive(zip, { title: 'New' }, 'ComicInfo', { overwrite: true })) as Buffer;
+
+    expect((await listArchiveFiles(written)).sort()).toEqual(['ComicInfo.xml', 'Issue 1/01.jpg']);
+    expect((await readArchiveMetadata(written))?.metadata.title).toBe('New');
+  });
+
+  it('replaces a ComicInfo.xml that only exists inside a folder with one at the root', async () => {
+    const zip = Buffer.from(
+      zipSync({ 'Issue 1/ComicInfo.xml': strToU8('<ComicInfo><Title>Nested</Title></ComicInfo>'), 'Issue 1/01.jpg': strToU8('one') }),
+    );
+
+    await expect(addMetadataToArchive(zip, { title: 'New' }, 'ComicInfo')).rejects.toThrow('already contains ComicInfo.xml');
+
+    const written = (await addMetadataToArchive(zip, { title: 'New' }, 'ComicInfo', { overwrite: true })) as Buffer;
+
+    expect((await listArchiveFiles(written)).sort()).toEqual(['ComicInfo.xml', 'Issue 1/01.jpg']);
+    expect((await readArchiveMetadata(written))?.metadata.title).toBe('New');
+  });
+
   it('addMetadataSetToArchive sets every schema in an asar header at once', async () => {
     const asar = (await convertArchive(sampleZip(), 'asar')) as Buffer;
     const withBoth = (await addMetadataSetToArchive(asar, { ComicInfo: { title: 'CI' }, MetronInfo: { series: 'MI' } })) as Buffer;

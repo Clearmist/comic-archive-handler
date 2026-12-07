@@ -25,6 +25,23 @@ describe('flattenedEntryPaths', () => {
     expect(names.get('noext/README')).toBe('noext - README');
   });
 
+  it('moves a nested metadata file to the root when the root has none, and drops every other copy', () => {
+    const names = flattenedEntryPaths(['Issue 1/ComicInfo.xml', 'Issue 2/ComicInfo.xml', 'Issue 1/MetronInfo.xml', 'Issue 1/01.jpg']);
+
+    expect([...names]).toEqual([
+      ['Issue 1/ComicInfo.xml', 'ComicInfo.xml'],
+      ['Issue 1/MetronInfo.xml', 'MetronInfo.xml'],
+      ['Issue 1/01.jpg', 'Issue 1 - 01.jpg'],
+    ]);
+  });
+
+  it('drops a nested metadata file when the root already has one, ignoring case', () => {
+    const names = flattenedEntryPaths(['comicinfo.xml', 'Issue 1/ComicInfo.xml', 'Issue 1/01.jpg']);
+
+    expect(names.has('Issue 1/ComicInfo.xml')).toBe(false);
+    expect(names.get('comicinfo.xml')).toBe('comicinfo.xml');
+  });
+
   it('honors a custom separator', () => {
     expect(flattenedEntryPaths(['x/y.png'], '_').get('x/y.png')).toBe('x_y.png');
   });
@@ -47,6 +64,30 @@ describe('flattenArchiveFolders', () => {
     expect(files).toEqual(['ComicInfo.xml', 'Part 1 - 01.jpg', 'Part 2 - 01.jpg']);
     expect(await sha256ArchiveEntry(flattened, 'Part 1 - 01.jpg')).toBe(await sha256ArchiveEntry(zip, 'Part 1/01.jpg'));
     expect(await sha256ArchiveEntry(flattened, 'Part 2 - 01.jpg')).toBe(await sha256ArchiveEntry(zip, 'Part 2/01.jpg'));
+  });
+
+  it('keeps only the root ComicInfo.xml when a folder has another', async () => {
+    const zip = Buffer.from(
+      zipSync({
+        'ComicInfo.xml': strToU8('<ComicInfo>root</ComicInfo>'),
+        'Part 1/ComicInfo.xml': strToU8('<ComicInfo>nested</ComicInfo>'),
+        'Part 1/01.jpg': strToU8('one'),
+      }),
+    );
+
+    const flattened = (await flattenArchiveFolders(zip)) as Buffer;
+
+    expect((await listArchiveFiles(flattened)).sort()).toEqual(['ComicInfo.xml', 'Part 1 - 01.jpg']);
+    expect(await sha256ArchiveEntry(flattened, 'ComicInfo.xml')).toBe(await sha256ArchiveEntry(zip, 'ComicInfo.xml'));
+  });
+
+  it('moves a nested ComicInfo.xml to the root when the root has none', async () => {
+    const zip = Buffer.from(zipSync({ 'Part 1/ComicInfo.xml': strToU8('<ComicInfo/>'), 'Part 1/01.jpg': strToU8('one') }));
+
+    const flattened = (await flattenArchiveFolders(zip)) as Buffer;
+
+    expect((await listArchiveFiles(flattened)).sort()).toEqual(['ComicInfo.xml', 'Part 1 - 01.jpg']);
+    expect(await sha256ArchiveEntry(flattened, 'ComicInfo.xml')).toBe(await sha256ArchiveEntry(zip, 'Part 1/ComicInfo.xml'));
   });
 
   it('flattens a tar archive', async () => {

@@ -205,9 +205,12 @@ export async function addMetadataSetToArchive(
           throw new ArchiveFormatError(`Archive already contains ${base}; pass { overwrite: true } to replace it.`);
         }
 
-        replaced.add(base);
+        // Metadata belongs at the root: a root entry is replaced where it stands, and one inside a folder is dropped so the archive ends with a single copy.
+        if (entry.path === base) {
+          replaced.add(base);
 
-        yield { path: entry.path, size: xmlBuffer.length, content: Readable.from(xmlBuffer) };
+          yield { path: base, size: xmlBuffer.length, content: Readable.from(xmlBuffer) };
+        }
 
         continue;
       }

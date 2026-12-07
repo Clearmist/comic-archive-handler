@@ -203,6 +203,22 @@ const renamed = await cah.renameArchiveImagesSequentially(comicBuffer, {
 // Images become P0000.jpg, P0001.jpg, ...
 ```
 
+### `renameArchiveEntries(input, renames, options?)`
+
+Renames the entries named in `renames`, a `Map` or plain object from an entry's current path to its new path, and copies every other entry unchanged. A path the archive does not hold is ignored. Throws `DuplicateEntryPathError` (with the clashing `entryPath`) before anything is written when two entries would end up at the same path.
+
+**Options**
+
+- `options.tempDir?: string` - Temporary staging directory for ASAR, 7z, or RAR operations.
+- `options.output?: string | Writable` - Output destination. Without it, returns a `Buffer`.
+
+**Example**
+
+```js
+// A PNG page that was saved with a .jpg extension
+await cah.renameArchiveEntries('/books/example.cbz', { 'P00001.jpg': 'P00001.png' }, { output: '/books/example.fixed.cbz' });
+```
+
 ### `combineArchives(target, source, options)`
 
 Builds one archive from the pages of two. The pages listed in `options.pages` are written in that order, each renamed to `P#####.<extension>`, followed by every non-image entry of `target` (its `ComicInfo.xml`, for example) unchanged. An image of either archive that `options.pages` doesn't list is left out, as is every non-image entry of `source`. Throws `ArchiveFormatError` when a listed page is missing, is listed twice, or isn't an image.
@@ -267,7 +283,7 @@ const cleaned = await cah.stripNonEssentialFiles(comicBuffer, {
 
 ### `flattenArchiveFolders(input, options?)`
 
-Moves every entry inside a folder to the root of the archive and leaves root entries unchanged. A nested entry's new name is its folder names and file name joined with `options.separator`, so `Part 1/01.jpg` becomes `Part 1 - 01.jpg` and pages keep their order when sorted by name. When a new name clashes with another entry's name (ignoring case), ` (2)`, ` (3)`, and so on are added before its extension. Root entries are never renamed. Folder entries are not written, so the result has no folders, empty ones included.
+Moves every entry inside a folder to the root of the archive and leaves root entries unchanged. A nested entry's new name is its folder names and file name joined with `options.separator`, so `Part 1/01.jpg` becomes `Part 1 - 01.jpg` and pages keep their order when sorted by name. When a new name clashes with another entry's name (ignoring case), ` (2)`, ` (3)`, and so on are added before its extension. Root entries are never renamed. A `ComicInfo.xml` or `MetronInfo.xml` inside a folder is not prefixed, since metadata is only read from the root: the first one of each name moves to the root under its own name when no root entry has that name (ignoring case), and any other copy is dropped. Folder entries are not written, so the result has no folders, empty ones included.
 
 **Options**
 
@@ -284,7 +300,7 @@ const flattened = await cah.flattenArchiveFolders(comicBuffer);
 
 ### `flattenedEntryPaths(entryPaths, separator?)`
 
-Returns a `Map` from each entry path to the root-level name `flattenArchiveFolders` gives it, without reading or writing an archive.
+Returns a `Map` from each entry path to the root-level name `flattenArchiveFolders` gives it, without reading or writing an archive. A nested metadata file that `flattenArchiveFolders` drops is left out of the map.
 
 ```js
 cah.flattenedEntryPaths(['ComicInfo.xml', 'Issue 1/01.jpg']);
@@ -472,7 +488,7 @@ console.log(result?.metadata.title);
 
 ### `addMetadataToArchive(input, metadata, schema, options?)`
 
-Adds a `ComicInfo.xml` or `MetronInfo.xml` entry to an archive (or, for asar, sets the `comicMetadata.{schema}` header key). Existing metadata is rejected unless `overwrite: true` is supplied.
+Adds a `ComicInfo.xml` or `MetronInfo.xml` entry to the root of an archive (or, for asar, sets the `comicMetadata.{schema}` header key). Existing metadata is rejected unless `overwrite: true` is supplied. With it, a root entry of that name is replaced where it stands and any entry of that name inside a folder is removed, so the archive ends with exactly one.
 
 **Options**
 

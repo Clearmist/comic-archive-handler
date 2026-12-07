@@ -6,6 +6,7 @@ import { carriedHeaderProperties } from './internal/asarHeader.js';
 import { withOutput } from './internal/collectOutput.js';
 
 const DEFAULT_SEPARATOR = ' - ';
+const METADATA_FILE_NAMES = new Set(['ComicInfo.xml', 'MetronInfo.xml']);
 
 /** `name` with ` (n)` inserted before its extension, or appended when it has none. */
 function numberedName(name: string, n: number): string {
@@ -23,10 +24,17 @@ function numberedName(name: string, n: number): string {
  * differ only by case. A clash gets ` (2)`, ` (3)`, and so on before its
  * extension. Root entries claim their names before any nested entry is
  * given one, so a root entry is never renamed.
+ *
+ * A nested `ComicInfo.xml`/`MetronInfo.xml` is not prefixed, since metadata
+ * is only read from the root: the first one of each name moves to the root
+ * as `ComicInfo.xml`/`MetronInfo.xml` when no root entry has that name
+ * (ignoring case), and any other is dropped. A dropped entry is left out of
+ * the map.
  */
 export function flattenedEntryPaths(entryPaths: string[], separator = DEFAULT_SEPARATOR): Map<string, string> {
   const taken = new Set<string>();
   const result = new Map<string, string>();
+  const dropped = new Set<string>();
 
   for (const entryPath of entryPaths) {
     if (!entryPath.includes('/')) {
@@ -35,8 +43,23 @@ export function flattenedEntryPaths(entryPaths: string[], separator = DEFAULT_SE
     }
   }
 
+  // A metadata file inside a folder moves to the root under its own name when the root has none, and is dropped otherwise.
   for (const entryPath of entryPaths) {
-    if (result.has(entryPath)) {
+    const base = entryPath.split('/').pop() ?? '';
+
+    if (result.has(entryPath) || !METADATA_FILE_NAMES.has(base)) {
+      continue;
+    }
+    if (taken.has(base.toLowerCase())) {
+      dropped.add(entryPath);
+    } else {
+      result.set(entryPath, base);
+      taken.add(base.toLowerCase());
+    }
+  }
+
+  for (const entryPath of entryPaths) {
+    if (result.has(entryPath) || dropped.has(entryPath)) {
       continue;
     }
     const base = entryPath
@@ -56,8 +79,9 @@ export function flattenedEntryPaths(entryPaths: string[], separator = DEFAULT_SE
 
 /**
  * Moves every entry inside a folder to the root of the archive, naming it
- * as `flattenedEntryPaths` does, and leaves root entries untouched. Folder
- * entries themselves are not written, so the result has no folders left.
+ * as `flattenedEntryPaths` does, and leaves root entries untouched. A nested
+ * metadata file that map leaves out is not written. Folder entries
+ * themselves are not written, so the result has no folders left.
  *
  * Like `renameArchiveImagesSequentially`, this lists the archive twice:
  * once for the names (no content is read) and once to stream the entries
@@ -76,7 +100,11 @@ export async function flattenArchiveFolders(input: ArchiveInput, options: Flatte
 
   async function* output(): AsyncGenerator<ArchiveWriteEntry> {
     for await (const entry of adapter.listEntries(input, { tempDir: options.tempDir })) {
-      yield { path: names.get(entry.path) ?? entry.path, size: entry.size, content: entry.openReadStream() };
+      const name = names.get(entry.path);
+
+      if (name !== undefined) {
+        yield { path: name, size: entry.size, content: entry.openReadStream() };
+      }
     }
   }
 
