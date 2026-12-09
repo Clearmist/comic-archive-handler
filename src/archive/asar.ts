@@ -61,7 +61,9 @@ export const asarAdapter: ArchiveAdapter = {
         });
       }
 
-      const outputFile = path.join(tempDir, 'output.asar');
+      // Not named `*.asar`: under Electron (including ELECTRON_RUN_AS_NODE), the patched `fs` treats
+      // such a file as a directory, so the recursive cleanup below would never delete it and fail with ENOTEMPTY.
+      const outputFile = path.join(tempDir, 'output.asar.tmp');
 
       await createPackage(stagingDir, outputFile);
 
