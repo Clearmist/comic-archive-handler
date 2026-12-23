@@ -10,6 +10,7 @@ import { withOutput } from './internal/collectOutput.js';
 import { convertEntriesConcurrently } from './internal/convertEntriesConcurrently.js';
 import { essentialExtensions, sequentialImageStems } from './internal/entryCleanup.js';
 import { withEntryPath } from './internal/withEntryPath.js';
+import { isSystemFileEntry } from './systemFiles.js';
 import { convertImageBuffer } from './images/convert.js';
 import { isImagePath, getExtension } from './images/isImage.js';
 import { metadataToXml } from './metadata/index.js';
@@ -48,7 +49,7 @@ export async function convertArchive(
     const imagePaths: string[] = [];
 
     for await (const entry of sourceAdapter.listEntries(input, { tempDir: options.tempDir })) {
-      if (isImagePath(entry.path)) {
+      if (isImagePath(entry.path) && !isSystemFileEntry(entry.path, entry.size)) {
         imagePaths.push(entry.path);
       }
     }
@@ -95,7 +96,7 @@ export async function convertArchive(
           return undefined;
         }
 
-        if (keepExtensions && !keepExtensions.has(getExtension(entry.path))) {
+        if (keepExtensions && (!keepExtensions.has(getExtension(entry.path)) || isSystemFileEntry(entry.path, entry.size))) {
           return undefined;
         }
 

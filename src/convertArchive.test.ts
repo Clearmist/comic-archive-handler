@@ -136,6 +136,9 @@ describe('convertArchive', () => {
         'credits.txt': strToU8('scanned by'),
         'Thumbs.db': strToU8('thumbs'),
         'notes.json': strToU8('{}'),
+        '__MACOSX/._page1.jpg': strToU8('fork'),
+        '._page1.jpg': strToU8('fork'),
+        'desktop.ini': strToU8('[.ShellClassInfo]'),
       }),
     );
 
@@ -144,7 +147,7 @@ describe('convertArchive', () => {
       'page1.jpg',
     ]);
     expect(
-      (await listArchiveFiles((await convertArchive(zip, 'zip', { strip: { extraKeepExtensions: ['json'] } })) as Buffer)).sort(),
+      (await listArchiveFiles((await convertArchive(zip, 'zip', { strip: { extraKeepExtensions: ['json', 'ini'] } })) as Buffer)).sort(),
     ).toEqual(['ComicInfo.xml', 'notes.json', 'page1.jpg']);
   });
 

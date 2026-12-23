@@ -15,6 +15,7 @@ export * from './renameEntries.js';
 export * from './combine.js';
 export * from './strip.js';
 export * from './flatten.js';
+export * from './systemFiles.js';
 export * from './listFiles.js';
 export * from './readArchiveEntry.js';
 export * from './readArchiveEntries.js';
@@ -37,6 +38,7 @@ import { renameArchiveEntries } from './renameEntries.js';
 import { combineArchives } from './combine.js';
 import { stripNonEssentialFiles } from './strip.js';
 import { flattenArchiveFolders, flattenedEntryPaths } from './flatten.js';
+import { isSystemFileEntry, isSystemFileName, isSystemPath } from './systemFiles.js';
 import { listArchiveFiles, listArchiveFolders } from './listFiles.js';
 import { readArchiveEntry } from './readArchiveEntry.js';
 import { readArchiveEntries } from './readArchiveEntries.js';
@@ -75,6 +77,9 @@ const comicArchiveHandler = {
   stripNonEssentialFiles,
   flattenArchiveFolders,
   flattenedEntryPaths,
+  isSystemFileEntry,
+  isSystemFileName,
+  isSystemPath,
   listArchiveFiles,
   listArchiveFolders,
   readArchiveEntry,

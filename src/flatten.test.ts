@@ -42,6 +42,29 @@ describe('flattenedEntryPaths', () => {
     expect(names.get('comicinfo.xml')).toBe('comicinfo.xml');
   });
 
+  it('leaves out every entry inside a __MACOSX folder', () => {
+    const names = flattenedEntryPaths(['01.jpg', '__MACOSX/._01.jpg', '__MACOSX/ComicInfo.xml', 'Part 1/__MACOSX/._02.jpg']);
+
+    expect([...names]).toEqual([['01.jpg', '01.jpg']]);
+  });
+
+  it('leaves out other macOS and Windows system files', () => {
+    const names = flattenedEntryPaths([
+      '01.jpg',
+      'Part 1/.DS_Store',
+      'Part 1/._02.jpg',
+      'Part 1/Thumbs.db',
+      '.Trashes/03.jpg',
+      'RECYCLER/04.jpg',
+      'Part 1/02.jpg',
+    ]);
+
+    expect([...names]).toEqual([
+      ['01.jpg', '01.jpg'],
+      ['Part 1/02.jpg', 'Part 1 - 02.jpg'],
+    ]);
+  });
+
   it('honors a custom separator', () => {
     expect(flattenedEntryPaths(['x/y.png'], '_').get('x/y.png')).toBe('x_y.png');
   });
@@ -64,6 +87,25 @@ describe('flattenArchiveFolders', () => {
     expect(files).toEqual(['ComicInfo.xml', 'Part 1 - 01.jpg', 'Part 2 - 01.jpg']);
     expect(await sha256ArchiveEntry(flattened, 'Part 1 - 01.jpg')).toBe(await sha256ArchiveEntry(zip, 'Part 1/01.jpg'));
     expect(await sha256ArchiveEntry(flattened, 'Part 2 - 01.jpg')).toBe(await sha256ArchiveEntry(zip, 'Part 2/01.jpg'));
+  });
+
+  it('drops system folders, system files and small root __MACOSX files', async () => {
+    const zip = Buffer.from(
+      zipSync({
+        'Part 1/01.jpg': strToU8('one'),
+        '__MACOSX/': new Uint8Array(),
+        '__MACOSX/Part 1/._01.jpg': strToU8('fork'),
+        '__MACOSX - ._02.jpg': strToU8('fork'),
+        'Part 1/._01.jpg': strToU8('fork'),
+        'Part 1/desktop.ini': strToU8('[.ShellClassInfo]'),
+        '.DS_Store': strToU8('finder'),
+      }),
+    );
+
+    const flattened = (await flattenArchiveFolders(zip)) as Buffer;
+
+    expect(await listArchiveFiles(flattened)).toEqual(['Part 1 - 01.jpg']);
+    expect(await listArchiveFolders(flattened)).toEqual([]);
   });
 
   it('keeps only the root ComicInfo.xml when a folder has another', async () => {

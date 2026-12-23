@@ -33,4 +33,19 @@ describe('renameArchiveImagesSequentially', () => {
 
     expect(files).toEqual(['P005.png']);
   });
+
+  it('does not number macOS or Windows system files as pages', async () => {
+    const zip = Buffer.from(
+      zipSync({
+        '01.jpg': strToU8('one'),
+        '._01.jpg': strToU8('fork'),
+        '__MACOSX/._01.jpg': strToU8('fork'),
+        '__MACOSX - ._00.jpg': strToU8('fork'),
+        '.Trashes/00.jpg': strToU8('deleted'),
+      }),
+    );
+    const files = (await listArchiveFiles((await renameArchiveImagesSequentially(zip)) as Buffer)).sort();
+
+    expect(files).toEqual(['.Trashes/00.jpg', '._01.jpg', 'P00001.jpg', '__MACOSX - ._00.jpg', '__MACOSX/._01.jpg']);
+  });
 });

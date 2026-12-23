@@ -6,11 +6,14 @@ import { carriedHeaderProperties } from './internal/asarHeader.js';
 import { withOutput } from './internal/collectOutput.js';
 import { isImagePath, getExtension } from './images/isImage.js';
 import { sequentialImageStems } from './internal/entryCleanup.js';
+import { isSystemFileEntry } from './systemFiles.js';
 
 /**
  * Renames image entries to the standard `P#####` pattern in natural sort
  * order of their current names, leaving non-image entries (like
- * ComicInfo.xml/MetronInfo.xml) untouched.
+ * ComicInfo.xml/MetronInfo.xml) untouched. A file that macOS or Windows
+ * added (see `isSystemFileEntry`) is not a page, so it keeps its name and
+ * takes no number.
  *
  * This requires two passes over the archive: `listEntries` is called once to
  * collect image paths (metadata only, no content is read, so no
@@ -27,7 +30,7 @@ export async function renameArchiveImagesSequentially(input: ArchiveInput, optio
   const imagePaths: string[] = [];
 
   for await (const entry of adapter.listEntries(input, { tempDir: options.tempDir })) {
-    if (isImagePath(entry.path)) {
+    if (isImagePath(entry.path) && !isSystemFileEntry(entry.path, entry.size)) {
       imagePaths.push(entry.path);
     }
   }

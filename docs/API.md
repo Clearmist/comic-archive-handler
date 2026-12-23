@@ -60,7 +60,7 @@ Converts an archive to `zip`, `rar`, `tar`, `asar`, or `7z`. Entries are copied 
 - `options.image.options` - Image format options described under [`convertImageBuffer`](#convertimagebuffer).
 - `options.image.concurrency?: number | (() => number)` - How many images to convert at once. Defaults to `1`. A function is called again before each conversion starts, so the limit can follow the caller's load while the archive is converted. Entry order in the output is unchanged. Image work runs on libuv's threadpool, which is shared by every worker thread in the process and defaults to 4 threads, and each image in flight holds one threadpool thread until it finishes. To run more than 4 images at once, raise `UV_THREADPOOL_SIZE` before the process first uses the threadpool.
 - `options.metadata?: Partial<Record<MetadataSchema, ComicMetadata>>` - Replaces the source's embedded comic metadata. The source's `ComicInfo.xml`/`MetronInfo.xml` entries are dropped (an ASAR source's header metadata is never copied), then each given schema is written as an ASAR header key when the target is `asar`, or as a root-level `ComicInfo.xml`/`MetronInfo.xml` entry otherwise. Without it, an ASAR source's header metadata is not carried into the output.
-- `options.strip?: boolean | { extraKeepExtensions?: string[] }` - Also drops every entry that is not an image or an XML file, as [`stripNonEssentialFiles`](#stripnonessentialfilesinput-options) would, without a second rewrite of the archive.
+- `options.strip?: boolean | { extraKeepExtensions?: string[] }` - Also drops every entry that is not an image or an XML file, and every file that macOS or Windows added, as [`stripNonEssentialFiles`](#stripnonessentialfilesinput-options) would, without a second rewrite of the archive.
 - `options.renameImages?: boolean | { start?: number; pad?: number }` - Also renames the image entries to `P#####.<extension>`, as [`renameArchiveImagesSequentially`](#renamearchiveimagessequentiallyinput-options) would, without a second rewrite of the archive. Pages are numbered in natural sort order of their names in the source, and a re-encoded page gets its new extension.
 - `options.onEntry?: (entry: ConvertedArchiveEntry) => void` - Called with each entry as it is handed to the target archive, in the order written. `entry.path` is its path in the target and `entry.sourcePath` its path in the source, absent for a metadata file written from `options.metadata`. `entry.reencoded` is `{ size, sha256 }` of the new content for an image the conversion re-encoded, and absent for an entry copied unchanged. This tells a caller what the output holds without reading it back.
 
@@ -265,7 +265,7 @@ console.log(files); // ['ComicInfo.xml', 'P00001.jpg', ...]
 
 ### `stripNonEssentialFiles(input, options?)`
 
-Keeps image files and XML files, removing other archive entries such as thumbnails or desktop metadata.
+Keeps image files and XML files, removing other archive entries such as thumbnails or desktop metadata. Files that macOS or Windows added are removed even when they have a kept extension (see [`isSystemFileEntry`](#issystemfileentryentrypath-size)).
 
 **Options**
 
@@ -283,7 +283,7 @@ const cleaned = await cah.stripNonEssentialFiles(comicBuffer, {
 
 ### `flattenArchiveFolders(input, options?)`
 
-Moves every entry inside a folder to the root of the archive and leaves root entries unchanged. A nested entry's new name is its folder names and file name joined with `options.separator`, so `Part 1/01.jpg` becomes `Part 1 - 01.jpg` and pages keep their order when sorted by name. When a new name clashes with another entry's name (ignoring case), ` (2)`, ` (3)`, and so on are added before its extension. Root entries are never renamed. A `ComicInfo.xml` or `MetronInfo.xml` inside a folder is not prefixed, since metadata is only read from the root: the first one of each name moves to the root under its own name when no root entry has that name (ignoring case), and any other copy is dropped. Folder entries are not written, so the result has no folders, empty ones included.
+Moves every entry inside a folder to the root of the archive and leaves root entries unchanged. A nested entry's new name is its folder names and file name joined with `options.separator`, so `Part 1/01.jpg` becomes `Part 1 - 01.jpg` and pages keep their order when sorted by name. When a new name clashes with another entry's name (ignoring case), ` (2)`, ` (3)`, and so on are added before its extension. Root entries are never renamed. A `ComicInfo.xml` or `MetronInfo.xml` inside a folder is not prefixed, since metadata is only read from the root: the first one of each name moves to the root under its own name when no root entry has that name (ignoring case), and any other copy is dropped. Files that macOS or Windows added are not written either (see [`isSystemFileEntry`](#issystemfileentryentrypath-size)). Folder entries are not written, so the result has no folders, empty ones included.
 
 **Options**
 
@@ -300,11 +300,31 @@ const flattened = await cah.flattenArchiveFolders(comicBuffer);
 
 ### `flattenedEntryPaths(entryPaths, separator?)`
 
-Returns a `Map` from each entry path to the root-level name `flattenArchiveFolders` gives it, without reading or writing an archive. A nested metadata file that `flattenArchiveFolders` drops is left out of the map.
+Returns a `Map` from each entry path to the root-level name `flattenArchiveFolders` gives it, without reading or writing an archive. A nested metadata file that `flattenArchiveFolders` drops is left out of the map, and so is every entry that [`isSystemPath`](#issystemfileentryentrypath-size) matches.
 
 ```js
 cah.flattenedEntryPaths(['ComicInfo.xml', 'Issue 1/01.jpg']);
 // Map { 'ComicInfo.xml' => 'ComicInfo.xml', 'Issue 1/01.jpg' => 'Issue 1 - 01.jpg' }
+```
+
+### `isSystemFileEntry(entryPath, size?)`
+
+Returns whether an entry is a file that macOS or Windows added rather than part of the comic. Names are compared ignoring case. An entry counts when any of these is true:
+
+- Any folder in its path, or the entry itself, is named `__MACOSX`, `.AppleDouble`, `.Spotlight-V100`, `.Trashes`, `.fseventsd`, `.TemporaryItems`, `.DocumentRevisions-V100`, `.AppleDB`, `.AppleDesktop`, `$RECYCLE.BIN`, `RECYCLER`, `RECYCLED` or `System Volume Information` (`SYSTEM_FOLDER_NAMES`).
+- Its file name is `.DS_Store`, `.LSOverride`, `.VolumeIcon.icns`, `.apdisk`, `Thumbs.db`, `Thumbs.db:encryptable`, `ehthumbs.db`, `ehthumbs_vista.db` or `desktop.ini` (`SYSTEM_FILE_NAMES`).
+- Its file name starts with `._` (an AppleDouble resource fork) or ends with `:Zone.Identifier` (a Windows download marker).
+- It sits at the archive's root, its name starts with one of the folder names above followed by punctuation, and it is smaller than `SYSTEM_FILE_MAX_ROOT_SIZE` (1024) bytes. This is usually a resource fork that an earlier flatten moved out of its folder, such as `__MACOSX - ._P00001.jpg`. A root entry whose `size` is not given is not counted by this rule.
+
+`isSystemPath(entryPath)` checks every rule except the last one, so it needs no size. `isSystemFileName(name)` checks only a file name against the second and third rules.
+
+```js
+cah.isSystemFileEntry('__MACOSX/._P00001.jpg'); // true
+cah.isSystemFileEntry('Issue 1/Thumbs.db'); // true
+cah.isSystemFileEntry('__MACOSX - ._P00001.jpg', 212); // true
+cah.isSystemFileEntry('__MACOSX - ._P00001.jpg', 4096); // false
+cah.isSystemPath('$RECYCLE.BIN/P00001.jpg'); // true
+cah.isSystemFileName('Desktop.ini'); // true
 ```
 
 ### `removeArchiveEntry(input, entryPath, options?)`
